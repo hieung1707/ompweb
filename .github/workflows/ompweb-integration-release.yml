@@ -1,0 +1,124 @@
+name: Integration ompweb release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/ompweb-0.8.0]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+      - run: npx bun test tests/integration-release.test.ts
+      - run: npm run test:fixtures
+      - run: npx playwright install --with-deps chromium
+
+      # Keep deterministic approval coverage. The real-runner run below is intentionally limited to cases that need no
+      # model/provider and resumes the same copied schema-v3 fixture through the production server and browser.
+      - name: Browser acceptance with the deterministic fake runner
+        run: npm run test:browser
+
+      - name: Download and verify the pinned custom runner
+        run: |
+          set -euo pipefail
+          RUNNER_PATH="$(npx bun scripts/fetch-runner.ts linux-x64)"
+          test "$RUNNER_PATH" = "$PWD/release/runners/v19.8.4-int.202612200926.g76e70b7/ompweb-omp-linux-x64"
+          echo "b86a84e44569b69a4686330456b49d96f6a7ee4b1cc21fecc41f4543da27be94  $RUNNER_PATH" | sha256sum -c -
+          echo "RUNNER_PATH=$RUNNER_PATH" >> "$GITHUB_ENV"
+
+      - name: Probe the custom runner in isolated state
+        env:
+          OMP_WEB_OMP_BIN: ${{ env.RUNNER_PATH }}
+        run: |
+          set -euo pipefail
+          PROBE_HOME="$(mktemp -d)"
+          trap 'rm -rf "$PROBE_HOME"' EXIT
+          mkdir -p "$PROBE_HOME/agent"
+          INFO="$(HOME="$PROBE_HOME" PI_CODING_AGENT_DIR="$PROBE_HOME/agent" "$RUNNER_PATH" --runner-info)"
+          node -e 'const info = JSON.parse(process.argv[1]); if (info.protocol !== 1 || info.omp !== "19.8.4-int.202612200926.g76e70b7") process.exit(1)' "$INFO"
+          HOME="$PROBE_HOME" PI_CODING_AGENT_DIR="$PROBE_HOME/agent" "$RUNNER_PATH" --smoke-test
+
+      - name: Browser copied-session and PWA coverage with the published custom runner
+        env:
+          OMP_WEB_OMP_BIN: ${{ env.RUNNER_PATH }}
+        run: npm run test:browser -- --grep "drafts survive|authenticated PWA"
+
+      - name: Name the immutable UI release
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p 'require("./package.json").version')"
+          STAMP="$(date -u +%Y%m%d%H%M)"
+          RELEASE_TAG="web-v$VERSION-int.$STAMP.g${GITHUB_SHA::7}"
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+
+      - name: Build and validate the Linux x64 baseline server archive
+        env:
+          OMP_WEB_OMP_BIN: ${{ env.RUNNER_PATH }}
+          OMP_WEB_RELEASE_TAG: ${{ env.RELEASE_TAG }}
+        run: npx bun scripts/build-integration-release.ts
+
+      - name: Smoke the packaged server and custom runner
+        env:
+          OMP_WEB_DISABLE_AUTOUPDATE: "1"
+        run: npm run smoke -- --binary release/ompweb-linux-x64/ompweb --omp "$RUNNER_PATH"
+
+      - name: Preflight without fetching a runner
+        env:
+          OMP_WEB_OMP_BIN: ${{ env.RUNNER_PATH }}
+          OMP_WEB_DISABLE_AUTOUPDATE: "1"
+        run: |
+          set -euo pipefail
+          PREFLIGHT_HOME="$(mktemp -d)"
+          trap 'rm -rf "$PREFLIGHT_HOME"' EXIT
+          mkdir -p "$PREFLIGHT_HOME/agent"
+          HOME="$PREFLIGHT_HOME" PI_CODING_AGENT_DIR="$PREFLIGHT_HOME/agent" release/ompweb-linux-x64/ompweb preflight
+
+      - name: Publish the immutable non-draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            release/ompweb-linux-x64.tar.gz \
+            release/ompweb-linux-x64.tar.gz.sha256 \
+            release/ompweb-build.json \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$RELEASE_TAG" \
+            --notes "ompweb $GITHUB_SHA; runner hieung1707/oh-my-pi-ompweb v19.8.4-int.202612200926.g76e70b7 (b86a84e44569b69a4686330456b49d96f6a7ee4b1cc21fecc41f4543da27be94)."
+
+      - name: Verify the downloaded release and its no-network preflight path
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OMP_WEB_DISABLE_AUTOUPDATE: "1"
+        run: |
+          set -euo pipefail
+          VERIFY="$(mktemp -d)"
+          trap 'rm -rf "$VERIFY"' EXIT
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$VERIFY"
+          cd "$VERIFY"
+          sha256sum -c ompweb-linux-x64.tar.gz.sha256
+          tar -xzf ompweb-linux-x64.tar.gz
+          PREFLIGHT_HOME="$VERIFY/home"
+          mkdir -p "$PREFLIGHT_HOME/agent"
+          HOME="$PREFLIGHT_HOME" PI_CODING_AGENT_DIR="$PREFLIGHT_HOME/agent" \
+            OMP_WEB_OMP_BIN="$VERIFY/ompweb-linux-x64/ompweb-omp" \
+            "$VERIFY/ompweb-linux-x64/ompweb" preflight
