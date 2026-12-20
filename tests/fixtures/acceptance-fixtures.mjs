@@ -1,4 +1,4 @@
-import { scryptSync } from "node:crypto";
+import { createRequire } from "node:module";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,7 @@ export const SESSION_IDS = [
   "ba7c0e5e-0000-4000-8000-000000000005",
   "ba7c0e5e-0000-4000-8000-000000000006",
 ];
-export const BROWSER_SESSION_IDS = Array.from({ length: 8 }, (_, index) => `ba7c0e5e-0000-4000-8000-${String(0x101 + index).padStart(12, "0")}`);
+export const BROWSER_SESSION_IDS = Array.from({ length: 10 }, (_, index) => `ba7c0e5e-0000-4000-8000-${String(0x101 + index).padStart(12, "0")}`);
 export const BROWSER_PASSWORD = "ompweb-fixture-password";
 export const APPROVAL_SCENARIOS = [
   {
@@ -47,6 +47,7 @@ export const APPROVAL_SCENARIOS = [
 const fixtureDir = dirname(fileURLToPath(import.meta.url));
 export const RUNNER_PATH = join(fixtureDir, "multi-server-omp.mjs");
 const SESSION_TEMPLATE = join(fixtureDir, "session-v3.jsonl");
+const { hashPassword } = createRequire(import.meta.url)("../../bin/omp-web-password-hash.js");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
 
 function pdfBytes() {
@@ -69,12 +70,6 @@ function pdfBytes() {
   for (const offset of offsets.slice(1)) output += `${String(offset).padStart(10, "0")} 00000 n \n`;
   output += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(output, "ascii");
-}
-
-function passwordHash() {
-  const salt = Buffer.from("ompweb-fixture!!");
-  const digest = scryptSync(BROWSER_PASSWORD, salt, 32, { N: 2 ** 12, r: 8, p: 1, maxmem: 16 * 1024 * 1024 });
-  return `scrypt$12$8$1$${salt.toString("base64url")}$${digest.toString("base64url")}`;
 }
 
 export function writeAcceptanceArtifacts(localRoot) {
@@ -127,7 +122,7 @@ export function createAcceptanceFixture(root, options = {}) {
     OMP_WEB_NO_OPEN: "1",
     OMP_WEB_DISCONNECT_DESTROY_MS: "0",
     OMP_WEB_PASSWORD: "",
-    OMP_WEB_PASSWORD_HASH: passwordHash(),
+    OMP_WEB_PASSWORD_HASH: hashPassword(BROWSER_PASSWORD, { logN: 12 }),
     OMP_WEB_TRUSTED_HEADER_SECRET: "",
     OMP_WEB_TRUSTED_HEADER_SHA256: "",
     ...options.env,

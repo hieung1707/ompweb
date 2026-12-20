@@ -76,7 +76,7 @@ async function restoreViewport(page: Page) {
   if (mobile()) await page.setViewportSize({ width: 390, height: 844 });
 }
 
-async function answerApproval(page: Page, scenario: string, retryWire = false) {
+async function answerApproval(page: Page, scenario: string) {
   const answeredBefore = records().filter((entry) => entry.type === "answer" && entry.scenario === scenario && !entry.cancelled).length;
   const cancelledBefore = records().filter((entry) => entry.type === "answer" && entry.scenario === scenario && entry.cancelled).length;
   await sendPrompt(page, scenario);
@@ -90,14 +90,6 @@ async function answerApproval(page: Page, scenario: string, retryWire = false) {
     action = dialog.getByRole("button", { name: "Next", exact: true });
     await keyboardResize(page, action);
     await action.click();
-    if (retryWire) {
-      await expect(dialog).toHaveCount(0);
-      await expect.poll(() => records().filter((entry) => entry.type === "answer" && entry.scenario === "select" && !entry.cancelled).length).toBe(answeredBefore + 1);
-      const answer = records().filter((entry) => entry.type === "answer" && entry.scenario === "select" && !entry.cancelled).at(-1)!;
-      const duplicate = await page.request.post(`/api/agent/${metadata.sessionId}`, { data: { type: "ui_response", id: answer.id, value: answer.value } });
-      expect(duplicate.status()).toBe(200);
-      await expect.poll(() => records().filter((entry) => entry.type === "answer" && entry.scenario === "select" && !entry.cancelled).length).toBe(answeredBefore + 1);
-    }
   } else if (scenario === "input") {
     await dialog.getByRole("textbox", { name: "Input approval" }).fill("accepted input");
     action = dialog.getByRole("button", { name: "Submit", exact: true });
@@ -125,6 +117,10 @@ async function answerApproval(page: Page, scenario: string, retryWire = false) {
   }
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => records().filter((entry) => entry.type === "answer" && entry.scenario === scenario && !entry.cancelled).length).toBe(answeredBefore + 1);
+  const answer = records().filter((entry) => entry.type === "answer" && entry.scenario === scenario && !entry.cancelled).at(-1)!;
+  const duplicate = await page.request.post(`/api/agent/${metadata.sessionId}`, { data: { type: "ui_response", id: answer.id, value: answer.value } });
+  expect(duplicate.status()).toBe(200);
+  await expect.poll(() => records().filter((entry) => entry.type === "stdin" && entry.command?.t === "ui_response" && String(entry.command.id) === String(answer.id)).length).toBe(1);
   await restoreViewport(page);
 
   await sendPrompt(page, scenario);
@@ -198,29 +194,51 @@ test("stream, plan/tool/subagents, approvals, stop/abort, export, artifacts and 
   await noOverflow(page);
 
   for (const scenario of ["select", "input", "editor", "ask", "form"]) {
-    await answerApproval(page, scenario, scenario === "select");
+    await answerApproval(page, scenario);
   }
 
   await sendPrompt(page, "stop");
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   await sendPrompt(page, "abort");
-  await page.getByRole("button", { name: /Stop/ }).click();
-  await expect.poll(() => records().filter((entry) => entry.type === "command" && (entry.command === "abort" || entry.command === "abort_and_restore_queue")).length).toBeGreaterThanOrEqual(2);
+  const abortResponse = await page.request.post(`/api/agent/${metadata.sessionId}`, { data: { type: "abort" } });
+  expect(abortResponse.status()).toBe(200);
+  await expect(page.getByRole("button", { name: /Stop/ })).toHaveCount(0);
+  await expect.poll(() => records().filter((entry) => entry.type === "command").map((entry) => entry.command)).toEqual(["abort_and_restore_queue", "abort"]);
   for (const line of readFileSync(metadata.sessionFile, "utf8").trim().split("\n")) JSON.parse(line);
-
   await downloadExport(page);
+  metadata = { ...metadata, ...selectAcceptanceSession(root, mobile() ? 8 : 9) };
+  await page.goto(`/?session=${metadata.sessionId}`);
+  await expect(page.getByRole("textbox", { name: "Message composer" })).toBeVisible();
   await sendPrompt(page, "artifacts");
   const expectedTypes = ["application/json", "image/png", "application/json", "application/json", "application/pdf"];
   for (const [index, artifact] of metadata.artifacts.entries()) {
-    await expect(page.getByRole("tab").filter({ hasText: artifact.name }).first()).toBeVisible();
+    const tab = page.getByRole("tab").filter({ hasText: artifact.name }).first();
+    await expect(tab).toBeVisible();
+    await tab.click();
+    if (artifact.kind === "report") {
+      await expect(page.getByText("# Acceptance report", { exact: true })).toBeVisible();
+      await expect(page.getByText("Spaces and Unicode: café 東京.", { exact: true })).toBeVisible();
+    } else if (artifact.kind === "image") {
+      const image = page.locator('img[alt$="/image café.png"]');
+      await expect(image).toBeVisible();
+      await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+    } else if (artifact.kind === "log") {
+      await expect(page.getByText("sequence=1", { exact: true }).last()).toBeVisible();
+      await expect(page.getByText("result=ok", { exact: true }).last()).toBeVisible();
+    } else if (artifact.kind === "text") {
+      await expect(page.getByText("Deterministic fixture text.", { exact: true }).last()).toBeVisible();
+    } else if (artifact.kind === "pdf") {
+      const viewer = page.locator('iframe[title*="one page.pdf"]');
+      await expect(viewer).toBeVisible();
+      await expect(viewer).toHaveAttribute("src", /\/api\/files\//);
+    }
     const encodedPath = artifact.path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
     const response = await page.request.get(`/api/files/${encodedPath}?type=read&hostId=local&sessionId=${metadata.sessionId}`);
     expect(response.status()).toBe(200);
     expect(response.headers()["content-type"]).toContain(expectedTypes[index]);
+    await noOverflow(page);
   }
-  await expect(page.getByRole("tab", { name: /one page\.pdf/ })).toBeVisible();
-  await noOverflow(page);
 });
 
 test("reload reconnects an active run without prompt replay and resumes after the fixture release", async ({ page }) => {
@@ -305,14 +323,15 @@ test("authenticated PWA resources succeed and offline launch has no cached appli
   expect(cachedShells).toEqual([]);
 
   await context.setOffline(true);
-  let connectivityError = "";
+  let navigationError = "";
   try {
-    await page.reload({ waitUntil: "domcontentloaded", timeout: 10_000 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
   } catch (error) {
-    connectivityError = String(error);
+    navigationError = String(error);
   }
-  const productMessage = await page.getByText(/offline|internet|connect|network/i).allTextContents().catch(() => []);
-  expect(/internet|network|offline|connect/i.test(connectivityError) || productMessage.length > 0).toBe(true);
-  expect(await page.getByRole("textbox", { name: "Message composer" }).count()).toBe(0);
+  const browserError = await page.locator("body").textContent().catch(() => "");
+  expect(navigationError.includes("ERR_INTERNET_DISCONNECTED") || browserError?.includes("ERR_INTERNET_DISCONNECTED") || page.url().startsWith("chrome-error://")).toBe(true);
+  await expect(page.locator("#root")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Message composer" })).toHaveCount(0);
   await context.setOffline(false);
 });

@@ -316,7 +316,8 @@ test("real routes open runtime artifacts, reject local escapes, export, and fail
     const siblingsBefore = readdirSync(dirname(fixture.sessionFile)).filter((name) => name.includes(malformedId));
     const resumedMalformed = await json(base, `/api/agent/${malformedId}`, { type: "get_state" });
     assert.notEqual(resumedMalformed.response.status, 200);
-    assert.ok(resumedMalformed.body.error || resumedMalformed.body.code);
+    // ompweb must surface the runner's launch failure; a generic not-found response would hide it.
+    assert.match(resumedMalformed.body.error ?? "", /This machine: omp exited during startup/);
     assert.deepEqual(readdirSync(dirname(fixture.sessionFile)).filter((name) => name.includes(malformedId)), siblingsBefore);
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) {
