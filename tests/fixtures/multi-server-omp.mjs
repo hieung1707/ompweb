@@ -280,7 +280,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       if (args.message === "artifacts") return artifactTurn();
       if (args.message === "soak") {
         const count = Number(process.env.OMP_MULTI_SOAK_EVENTS ?? 10_000);
-        for (let index = 0; index < count; index++) out({ type: "notice", message: `soak-${index}`, soakIndex: index });
+        for (let index = 0; index < count; index++) out({ type: "notice", message: `soak-${index}`, soakIndex: index, ...correlation });
         return end();
       }
       emitActivity();
