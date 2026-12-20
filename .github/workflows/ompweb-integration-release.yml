@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/integration/ompweb-0.8.0'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -113,10 +114,32 @@ jobs:
           set -euo pipefail
           VERIFY="$(mktemp -d)"
           trap 'rm -rf "$VERIFY"' EXIT
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort > "$VERIFY/assets.actual"
+          printf '%s\n' ompweb-build.json ompweb-linux-x64.tar.gz ompweb-linux-x64.tar.gz.sha256 > "$VERIFY/assets.expected"
+          cmp "$VERIFY/assets.expected" "$VERIFY/assets.actual"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$VERIFY"
           cd "$VERIFY"
           sha256sum -c ompweb-linux-x64.tar.gz.sha256
           tar -xzf ompweb-linux-x64.tar.gz
+          echo "b86a84e44569b69a4686330456b49d96f6a7ee4b1cc21fecc41f4543da27be94  $VERIFY/ompweb-linux-x64/ompweb-omp" | sha256sum -c -
+          cmp "$GITHUB_WORKSPACE/omp-runner.json" ompweb-linux-x64/omp-runner.json
+          UI_SHA="$GITHUB_SHA" node <<'NODE'
+          const assert = require("node:assert/strict");
+          const fs = require("node:fs");
+          const metadata = JSON.parse(fs.readFileSync("ompweb-build.json", "utf8"));
+          const checksum = fs.readFileSync("ompweb-linux-x64.tar.gz.sha256", "utf8");
+          const match = /^([a-f0-9]{64})  ompweb-linux-x64\.tar\.gz\n$/.exec(checksum);
+          assert(match, "Invalid server checksum asset");
+          assert.deepEqual(metadata, {
+            webTag: process.env.RELEASE_TAG,
+            uiSHA: process.env.UI_SHA,
+            runnerRepo: "hieung1707/oh-my-pi-ompweb",
+            runnerTag: "v19.8.4-int.202612200926.g76e70b7",
+            runnerSHA: "76e70b76e0265240c9432cdc6dfa598b49e4b13d",
+            runnerSHA256: "b86a84e44569b69a4686330456b49d96f6a7ee4b1cc21fecc41f4543da27be94",
+            serverSHA256: match[1],
+          });
+          NODE
           PREFLIGHT_HOME="$VERIFY/home"
           mkdir -p "$PREFLIGHT_HOME/agent"
           HOME="$PREFLIGHT_HOME" PI_CODING_AGENT_DIR="$PREFLIGHT_HOME/agent" \

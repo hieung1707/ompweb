@@ -16,6 +16,8 @@ import {
   verifyRunnerDigest,
 } from "../scripts/build-integration-release";
 import pin from "../omp-runner.json";
+import packageJson from "../package.json";
+import { installedRecoveryTag } from "../lib/recovery-release";
 
 const root = path.join(import.meta.dir, "..");
 const workflow = readFileSync(path.join(root, ".github/workflows/ompweb-integration-release.yml"), "utf8");
@@ -76,6 +78,34 @@ describe("server release assets", () => {
     expect(() => integrationMetadata(webTag, "abcdef0123456789abcdef0123456789abcdef01", serverSHA256)).toThrow("does not identify");
   });
 
+  test("the existing binary builder accepts the exact integration tag", () => {
+    const binaryBuilder = readFileSync(path.join(root, "scripts/build-binary.ts"), "utf8");
+    const validation = binaryBuilder.match(/if \(!(\/[^\n]+\/)\.test\(releaseTag\)\)/);
+    expect(validation).not.toBeNull();
+    const literal = validation![1];
+    const pattern = new RegExp(literal.slice(1, -1));
+    expect("web-v0.8.0-int.202612201015.g0123456").toMatch(pattern);
+    expect("web-v0.8.0-int.main.g0123456").not.toMatch(pattern);
+    expect("web-v0.8.0-int.202612201015.g01234567").not.toMatch(pattern);
+  });
+
+  test("the runtime recovery validator accepts the integration build identity", () => {
+    const temporary = mkdtempSync(path.join(tmpdir(), "ompweb-recovery-tag-test-"));
+    const previous = process.env.OMP_WEB_PACKAGE_DIR;
+    try {
+      const releaseTag = "web-v0.8.0-int.202612201015.g0123456";
+      writeFileSync(path.join(temporary, "build-info.json"), JSON.stringify({ version: packageJson.version, releaseTag }));
+      process.env.OMP_WEB_PACKAGE_DIR = temporary;
+      expect(installedRecoveryTag()).toBe(releaseTag);
+      writeFileSync(path.join(temporary, "build-info.json"), JSON.stringify({ version: packageJson.version, releaseTag: "web-v0.8.0-int.main.g0123456" }));
+      expect(() => installedRecoveryTag()).toThrow("invalid recovery release identity");
+    } finally {
+      if (previous === undefined) delete process.env.OMP_WEB_PACKAGE_DIR;
+      else process.env.OMP_WEB_PACKAGE_DIR = previous;
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  });
+
   test("the builder packages the pin and validates the final archive", () => {
     const builder = readFileSync(path.join(root, "scripts/build-integration-release.ts"), "utf8");
     expect(builder).toContain('"--target", SERVER_TARGET, "--no-runner"');
@@ -119,6 +149,7 @@ describe("Ubuntu integration release workflow", () => {
   });
 
   test("publishes exactly three assets to a non-draft immutable-tag release", () => {
+    expect(workflow).toContain("if: github.ref == 'refs/heads/integration/ompweb-0.8.0'");
     expect(workflow).toContain('RELEASE_TAG="web-v$VERSION-int.$STAMP.g${GITHUB_SHA::7}"');
     expect(workflow).toContain('gh release create "$RELEASE_TAG" \\');
     expect(workflow).toContain('release/ompweb-linux-x64.tar.gz \\');
@@ -126,6 +157,10 @@ describe("Ubuntu integration release workflow", () => {
     expect(workflow).toContain('release/ompweb-build.json \\');
     expect(workflow).toContain('--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \\');
     expect(workflow).toContain("sha256sum -c ompweb-linux-x64.tar.gz.sha256");
+    expect(workflow).toContain("gh release view \"$RELEASE_TAG\" --repo \"$GITHUB_REPOSITORY\" --json assets");
+    expect(workflow).toContain("cmp \"$GITHUB_WORKSPACE/omp-runner.json\" ompweb-linux-x64/omp-runner.json");
+    expect(workflow).toContain("b86a84e44569b69a4686330456b49d96f6a7ee4b1cc21fecc41f4543da27be94  $VERIFY/ompweb-linux-x64/ompweb-omp");
+    expect(workflow).toContain("assert.deepEqual(metadata, {");
     expect(workflow).not.toMatch(/--draft|--prerelease|--latest|--clobber/);
     expect(workflow).not.toMatch(/secrets\.|GITHUB_TOKEN:\s|GH_TOKEN:\s\s*$/m);
   });

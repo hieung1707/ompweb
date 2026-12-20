@@ -6,7 +6,7 @@ import type { LegacyRecoveryRelease } from "./hosts/legacy-recovery";
 import { releaseRepo } from "./release-repo";
 import { isRecord } from "./type-guards";
 
-const TAG = /^(?:v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?|\d{8}T\d{6}Z-[a-f0-9]{7,40})$/;
+const TAG = /^(?:v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?|\d{8}T\d{6}Z-[a-f0-9]{7,40}|web-v\d+\.\d+\.\d+-int\.\d{12}\.g[a-f0-9]{7})$/;
 let cached: { tag: string; checkedAt: number; release: LegacyRecoveryRelease } | undefined;
 
 /** A prerelease's package version is not its artifact identity: use the tag stamped into that exact build. */

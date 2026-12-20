@@ -65,7 +65,7 @@ const copy = (from: string, to: string) => cpSync(from, path.join(out, to), { re
 for (const file of ["dist", "public", "LICENSE"]) copy(path.join(root, file), file);
 const releaseTag = process.env.OMP_WEB_RELEASE_TAG || (process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : undefined);
 if (releaseTag) {
-  if (!/^(?:v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?|\d{8}T\d{6}Z-[a-f0-9]{7,40})$/.test(releaseTag)) throw new Error("Invalid binary release tag");
+  if (!/^(?:v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?|\d{8}T\d{6}Z-[a-f0-9]{7,40}|web-v\d+\.\d+\.\d+-int\.\d{12}\.g[a-f0-9]{7})$/.test(releaseTag)) throw new Error("Invalid binary release tag");
   writeFileSync(path.join(out, "build-info.json"), JSON.stringify({ version: packageJson.version, releaseTag }) + "\n");
 }
 if (!values["no-runner"]) copy(await pinnedRunner(name.slice("ompweb-".length)), windows ? "ompweb-omp.exe" : "ompweb-omp");
