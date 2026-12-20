@@ -15,7 +15,7 @@ let metadata = JSON.parse(readFileSync(join(root, "browser-fixture.json"), "utf8
 const mobile = () => test.info().project.name === "mobile-390";
 const testTitles = [
   "stream, plan/tool/subagents, approvals, stop/abort, export, artifacts and mobile keyboard remain usable",
-  "reload reconnects an active run without prompt replay and resumes after the fixture release",
+  "slow select/input replay completes once after fixture release without prompt replay",
   "drafts survive same-tab reload but are not claimed by a new browser context",
   "authenticated PWA resources succeed and offline launch has no cached application shell",
 ];
@@ -240,9 +240,17 @@ test("stream, plan/tool/subagents, approvals, stop/abort, export, artifacts and 
   }
 });
 
-test("reload reconnects an active run without prompt replay and resumes after the fixture release", async ({ page }) => {
+test("slow select/input replay completes once after fixture release without prompt replay", async ({ page }) => {
   await sendPrompt(page, "slow");
-  await expect(page.getByText("one", { exact: true }).last()).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /^Option B/ }).click();
+  await dialog.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(dialog.getByRole("textbox", { name: "Input approval" })).toBeVisible();
+  await expect.poll(() => records().filter((entry) => entry.type === "answer" && entry.scenario === "select" && !entry.cancelled).length).toBe(1);
+  const selectAnswer = records().find((entry) => entry.type === "answer" && entry.scenario === "select" && !entry.cancelled);
+  expect(selectAnswer.id).toMatch(/^[1-9]\d*$/);
+  expect(Number.isSafeInteger(Number(selectAnswer.id))).toBe(true);
   await expect.poll(() => records().find((entry) => entry.type === "prompt" && entry.message === "slow")?.clientMessageId).toBeTruthy();
   const outboxId = records().find((entry) => entry.type === "prompt" && entry.message === "slow").clientMessageId;
 
@@ -266,12 +274,29 @@ test("reload reconnects an active run without prompt replay and resumes after th
   expect(beforeReload).toEqual([{ clientMessageId: submittedPrompt.clientMessageId, pid: submittedPrompt.pid }]);
 
   await page.reload();
-  await expect(page.getByRole("textbox", { name: "Message composer" })).toBeVisible();
+  const replayedInput = dialog.getByRole("textbox", { name: "Input approval" });
+  await expect(replayedInput).toBeVisible();
   await expect.poll(() => records().filter((entry) => entry.type === "prompt" && entry.message === "slow")
     .map(({ clientMessageId, pid }) => ({ clientMessageId, pid }))).toEqual(beforeReload);
+  await replayedInput.fill("accepted slow input");
+  await dialog.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => records().filter((entry) => entry.type === "answer" && entry.scenario === "input" && !entry.cancelled).length).toBe(1);
+  const inputAnswer = records().find((entry) => entry.type === "answer" && entry.scenario === "input" && !entry.cancelled);
+  expect(inputAnswer.id).toMatch(/^[1-9]\d*$/);
+  expect(Number.isSafeInteger(Number(inputAnswer.id))).toBe(true);
+  expect(inputAnswer.id).not.toBe(selectAnswer.id);
+  for (const answer of [selectAnswer, inputAnswer]) {
+    const replay = await page.request.post(`/api/agent/${metadata.sessionId}`, { data: { type: "ui_response", id: answer.id, value: answer.value } });
+    expect(replay.status()).toBe(200);
+    await expect.poll(() => records().filter((entry) => entry.type === "stdin" && entry.command?.t === "ui_response" && String(entry.command.id) === String(answer.id)).length).toBe(1);
+  }
+  expect(records().filter((entry) => entry.type === "event" && entry.event?.type === "session_settled")).toHaveLength(0);
+
   mkdirSync(dirname(metadata.releaseFile), { recursive: true });
   writeFileSync(metadata.releaseFile, "release\n");
   await expect(page.getByText("one two", { exact: true }).last()).toBeVisible();
+  await expect.poll(() => records().filter((entry) => entry.type === "event" && entry.event?.type === "session_settled").length).toBe(1);
   expect(records().filter((entry) => entry.type === "prompt" && entry.message === "slow")
     .map(({ clientMessageId, pid }) => ({ clientMessageId, pid }))).toEqual(beforeReload);
   await noOverflow(page);

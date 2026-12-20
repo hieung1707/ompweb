@@ -477,6 +477,7 @@ function supportsOutboxSync(worker: ServiceWorker | null): Promise<boolean> {
 function waitForOutboxWorker(registration: ServiceWorkerRegistration): Promise<boolean> {
   return new Promise((resolve) => {
     const checked = new Set<ServiceWorker>();
+    const capable = new Set<ServiceWorker>();
     const observed = new Set<ServiceWorker>();
     const finish = (supported: boolean) => {
       clearTimeout(timer);
@@ -486,16 +487,20 @@ function waitForOutboxWorker(registration: ServiceWorkerRegistration): Promise<b
       resolve(supported);
     };
     const check = () => {
-      for (const worker of [registration.installing, registration.waiting]) {
+      for (const worker of [registration.installing, registration.waiting, registration.active]) {
         if (!worker || observed.has(worker)) continue;
         observed.add(worker);
         worker.addEventListener("statechange", check);
       }
       const worker = registration.active;
-      if (!worker || checked.has(worker)) return;
+      if (!worker) return;
+      if (capable.has(worker) && (!worker.state || worker.state === "activated")) { finish(true); return; }
+      if (checked.has(worker)) return;
       checked.add(worker);
       void supportsOutboxSync(worker).then((supported) => {
-        if (supported && registration.active === worker) finish(true);
+        if (!supported || registration.active !== worker) return;
+        capable.add(worker);
+        if (!worker.state || worker.state === "activated") finish(true);
       });
     };
     const timer = setTimeout(() => finish(false), 5_000);
@@ -511,6 +516,10 @@ async function registerOutboxSync(): Promise<void> {
   try {
     // A proven active worker works offline; a pre-outbox registration must go through the normal update flow.
     const existing = await navigator.serviceWorker.getRegistration();
+    if (existing?.active?.state === "activating") {
+      if (await waitForOutboxWorker(existing)) await (existing as ServiceWorkerRegistration & { sync?: { register(tag: string): Promise<void> } }).sync?.register("omp-outbox");
+      return;
+    }
     if (existing?.active && await supportsOutboxSync(existing.active)) {
       await (existing as ServiceWorkerRegistration & { sync?: { register(tag: string): Promise<void> } }).sync?.register("omp-outbox");
       return;

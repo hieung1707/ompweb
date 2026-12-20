@@ -77,6 +77,7 @@ const saved = savedText ? savedText.split("\n").map(JSON.parse) : [];
 let parentId = saved.findLast((entry) => entry.type !== "session" && entry.id)?.id ?? null;
 let entryNumber = 0;
 let promptNumber = 0;
+let dialogNumber = 0;
 let streaming = false;
 let messages = [];
 let timer;
@@ -193,7 +194,7 @@ function finishAssistant(finalText = "one two") {
   end();
 }
 
-function approval(prompt, clientMessageId) {
+function approval(prompt, clientMessageId, requestId = ++dialogNumber, chainedSlow = false) {
   const definitions = {
     select: { method: "select", args: ["Select approval", ["Option A", { label: "Option B", description: "Chosen fixture option" }]] },
     input: { method: "input", args: ["Input approval", "Type a value", { secret: false }] },
@@ -202,8 +203,8 @@ function approval(prompt, clientMessageId) {
     form: { method: "formDialog", args: ["<form><label for=\"fixture-name\">Display name</label><input id=\"fixture-name\" name=\"displayName\" required></form>"] },
   };
   const definition = definitions[prompt];
-  const id = promptNumber;
-  pendingDialogs.set(String(id), { method: definition.method, scenario: prompt, clientMessageId });
+  const id = requestId;
+  pendingDialogs.set(String(id), { method: definition.method, scenario: prompt, clientMessageId, chainedSlow });
   send({ t: "ui_request", id, ...definition });
 }
 
@@ -235,6 +236,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     if (!pending) return;
     pendingDialogs.delete(id);
     record({ type: "answer", id, method: pending.method, scenario: pending.scenario, clientMessageId: pending.clientMessageId ?? null, cancelled: !Object.hasOwn(command, "value"), ...(Object.hasOwn(command, "value") ? { value: command.value } : {}) });
+    if (pending.chainedSlow && Object.hasOwn(command, "value")) {
+      if (pending.scenario === "select") approval("input", pending.clientMessageId, undefined, true);
+      return;
+    }
     return end();
   }
   if (command.t !== "cmd") return;
@@ -287,6 +292,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       startAssistant();
       if (args.message === "stop" || args.message === "abort") return;
       if (args.message === "slow") {
+        approval("select", clientMessageId, undefined, true);
         timer = setInterval(() => { if (releaseFile && fs.existsSync(releaseFile)) finishAssistant(); }, 50);
         return;
       }
