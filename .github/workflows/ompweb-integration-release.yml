@@ -79,9 +79,14 @@ jobs:
           OMP_WEB_RELEASE_TAG: ${{ env.RELEASE_TAG }}
         run: npx bun scripts/build-integration-release.ts
 
+      - name: Allow isolated native fixture scopes (Linux only)
+        if: runner.os == 'Linux'
+        run: |
+          rule="polkit.addRule(function(action, subject) { if (action.id === 'org.freedesktop.systemd1.manage-units' && subject.user === '$(id -un)' && /\\.scope$/.test(action.lookup('unit') || '')) { return polkit.Result.YES; } });"
+          printf '%s\n' "$rule" | sudo tee /etc/polkit-1/rules.d/49-ompweb-fixture-scopes.rules >/dev/null
+          systemd-run --scope --quiet --collect --no-ask-password true
+
       - name: Smoke the packaged server and custom runner
-        env:
-          OMP_WEB_DISABLE_AUTOUPDATE: "1"
         run: npm run smoke -- --binary release/ompweb-linux-x64/ompweb --omp "$RUNNER_PATH"
 
       - name: Preflight without fetching a runner

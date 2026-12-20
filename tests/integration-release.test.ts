@@ -141,11 +141,23 @@ describe("Ubuntu integration release workflow", () => {
   test("builds, smokes and preflights the exact packaged runner before publishing", () => {
     expect(workflow).toContain("bun scripts/build-integration-release.ts");
     expect(workflow).toContain("OMP_WEB_RELEASE_TAG: ${{ env.RELEASE_TAG }}");
+    expect(workflow).toContain("name: Allow isolated native fixture scopes (Linux only)");
+    expect(workflow).toContain("org.freedesktop.systemd1.manage-units");
+    expect(workflow).toContain("systemd-run --scope --quiet --collect --no-ask-password true");
     expect(workflow).toContain("npm run smoke -- --binary release/ompweb-linux-x64/ompweb --omp \"$RUNNER_PATH\"");
     expect(workflow).toContain("OMP_WEB_DISABLE_AUTOUPDATE: \"1\"");
     expect(workflow).toContain("release/ompweb-linux-x64/ompweb preflight");
+    const smoke = workflow.slice(workflow.indexOf("- name: Smoke the packaged server"), workflow.indexOf("- name: Preflight without fetching"));
+    expect(smoke).not.toContain("OMP_WEB_DISABLE_AUTOUPDATE");
     expect(workflow.indexOf("npm run test:browser\n")).toBeLessThan(workflow.indexOf("bun scripts/build-integration-release.ts"));
+    expect(workflow.indexOf("name: Allow isolated native fixture scopes")).toBeLessThan(workflow.indexOf("name: Smoke the packaged server"));
     expect(workflow.indexOf("bun scripts/build-integration-release.ts")).toBeLessThan(workflow.indexOf("gh release create"));
+  });
+
+  test("the release repository override cannot leak process.env into the client bundle", () => {
+    const source = readFileSync(path.join(root, "lib/release-repo.ts"), "utf8");
+    expect(source).toContain("globalThis.process?.env?.OMP_WEB_RELEASE_REPOSITORY");
+    expect(source).not.toContain("process.env.OMP_WEB_RELEASE_REPOSITORY");
   });
 
   test("publishes exactly three assets to a non-draft immutable-tag release", () => {
