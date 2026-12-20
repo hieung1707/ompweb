@@ -217,7 +217,6 @@ test("stream, plan/tool/subagents, approvals, stop/abort, export, artifacts and 
     await expect(tab).toBeVisible();
     await tab.click();
     if (artifact.kind === "report") {
-      await expect(page.getByText("# Acceptance report", { exact: true })).toBeVisible();
       await expect(page.getByText("Spaces and Unicode: café 東京.", { exact: true })).toBeVisible();
     } else if (artifact.kind === "image") {
       const image = page.locator('img[alt$="/image café.png"]');

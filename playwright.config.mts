@@ -20,7 +20,7 @@ process.env.OMPWEB_TEST_BASE_URL = baseURL;
 
 export default defineConfig({
   testDir: join(repo, "e2e"),
-  testMatch: "**/*.spec.ts",
+  testMatch: "**/*.spec.mts",
   globalSetup: join(repo, "e2e", "global-setup.mts"),
   fullyParallel: false,
   workers: 1,
