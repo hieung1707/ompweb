@@ -16,6 +16,8 @@ jobs:
   release:
     if: github.ref == 'refs/heads/integration/ompweb-0.8.0'
     runs-on: ubuntu-latest
+    env:
+      OMP_WEB_RELEASE_REPOSITORY: hieung1707/ompweb
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

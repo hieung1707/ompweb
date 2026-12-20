@@ -44,7 +44,7 @@ const RECOVERY_PHASED_CLI_MARKER = Buffer.from(RECOVERY_PHASED_CLI_MARKER_BASE64
 const GITHUB = "https://github.com";
 const OPERATION_ID = /^[a-zA-Z0-9-]{1,80}$/;
 const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
-const PRERELEASE_TAG = /^\d{8}T\d{6}Z-[0-9a-f]{7,40}$/;
+const PRERELEASE_TAG = /^(?:\d{8}T\d{6}Z-[0-9a-f]{7,40}|web-v\d+\.\d+\.\d+-int\.\d{12}\.g[a-f0-9]{7})$/;
 const DIGEST = /^sha256:([a-f0-9]{64})$/;
 const DOWNLOAD_BASE = /^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?$/;
 /** Same bounds the host updater holds a release to (HOST_RELEASE_MAX_ARCHIVE/MEMBER) and its 15 minute download. */
