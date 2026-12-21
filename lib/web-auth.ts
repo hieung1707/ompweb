@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { deriveSessionSigningKey } from "./web-auth-secret";
 import { isPasswordHash, verifyPassword } from "./web-password-hash";
+import { readPersistentWebPasswordHash } from "./web-password-store";
 
 export const OMP_WEB_SESSION_COOKIE = "omp_web_session";
 export const OMP_WEB_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
@@ -26,7 +27,8 @@ function equal(left: string, right: string): boolean {
 }
 
 function configuredHash(env: NodeJS.ProcessEnv = process.env): string {
-  return (env[WEB_PASSWORD_HASH_VAR] ?? "").trim();
+  const persistent = readPersistentWebPasswordHash();
+  return persistent ?? (env[WEB_PASSWORD_HASH_VAR] ?? "").trim();
 }
 
 /** True when a usable password hash is configured. */
@@ -64,7 +66,7 @@ export function isValidWebPassword(candidate: string, env: NodeJS.ProcessEnv = p
  * "configured but wrong" (must not silently run unprotected).
  */
 export function webPasswordConfigurationProblem(env: NodeJS.ProcessEnv = process.env): string | null {
-  const raw = (env[WEB_PASSWORD_HASH_VAR] ?? "").trim();
+  const raw = configuredHash(env);
   const legacy = env[WEB_PASSWORD_VAR];
   const hasLegacy = typeof legacy === "string" && legacy.length > 0;
   if (raw && hasLegacy) {
