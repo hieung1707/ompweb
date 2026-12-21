@@ -19,6 +19,7 @@ import {
 import { browserTransportState } from "./web-settings";
 import { isDeltaUpdate, mergeDeltaUpdates } from "./message-delta";
 import { isRecord } from "./type-guards";
+import { webSessionOwner } from "./web-auth";
 
 // Server half of the multiplexed live-event stream (see event-stream-protocol).
 // One EventStreamConnection = one `/api/events` SSE response = one browser
@@ -190,6 +191,14 @@ export function getEventStreamConnection(connectionId: string): EventStreamConne
   return connections().get(connectionId);
 }
 
+/** Close every live channel except those opened by the browser rotating its password. */
+export function revokeWebSessionsExcept(currentSession: string | undefined): void {
+  const currentOwner = webSessionOwner(currentSession);
+  for (const connection of connections().values()) {
+    if (connection.owner !== currentOwner) connection.close();
+  }
+}
+
 function runDetach(detach: (() => void) | null): void {
   if (!detach) return;
   try { detach(); } catch { /* a failing unsubscribe must not block teardown */ }
@@ -206,7 +215,7 @@ export class EventStreamConnection {
   private readonly signal: AbortSignal | undefined;
 
   /** `options.heartbeatMs` overrides the keep-alive for this connection's SSE sink. */
-  constructor(signal?: AbortSignal, sink?: FrameSink | { heartbeatMs?: number }) {
+  constructor(signal?: AbortSignal, sink?: FrameSink | { heartbeatMs?: number }, readonly owner?: string) {
     this.signal = signal;
     if (sink && "write" in sink) {
       this.sink = sink;

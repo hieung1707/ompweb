@@ -46,11 +46,17 @@ export function isTrustedProxyRequest(
   return timingSafeEqual(createHash("sha256").update(value, "utf8").digest(), Buffer.from(digest, "hex"));
 }
 
+/** Stable owner key shared by session-bound HTTP requests and live channels. */
+export function webSessionOwner(session: string | undefined): string | undefined {
+  return session ? `session:${createHash("sha256").update(session).digest("base64url")}` : undefined;
+}
+
 /** The web session a request belongs to (browser link spec B5): browser-link resumes and composer uploads are honored
  * only for the same one. */
 export function requestOwner(request: Request): string {
   const cookie = new Bun.CookieMap(request.headers.get("cookie") ?? "").get(OMP_WEB_SESSION_COOKIE);
-  if (cookie) return `session:${createHash("sha256").update(cookie).digest("base64url")}`;
+  const owner = webSessionOwner(cookie ?? undefined);
+  if (owner) return owner;
   return isTrustedProxyRequest(request.headers.get(OMP_WEB_TRUSTED_HEADER)) ? "trusted" : "open";
 }
 

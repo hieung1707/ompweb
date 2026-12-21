@@ -12,6 +12,7 @@ import {
 } from "@/lib/web-auth";
 import { hashPassword } from "@/lib/web-password-hash";
 import { writePersistentWebPasswordHash } from "@/lib/web-password-store";
+import { revokeWebSessionsExcept } from "@/lib/event-stream-hub";
 
 const MAX_PASSWORD_REQUEST_BYTES = 8 * 1024;
 
@@ -48,6 +49,8 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "Could not save the new password" }, { status: 500 });
   }
+
+  revokeWebSessionsExcept(session);
 
   const cookie = new Bun.Cookie(OMP_WEB_SESSION_COOKIE, createWebSession(), {
     httpOnly: true,

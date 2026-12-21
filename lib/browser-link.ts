@@ -222,7 +222,7 @@ function createLink(owner: string): BrowserLink {
   };
   links().set(link.token, link);
   // Its hello is the link's first line (seq 1).
-  link.connection = new EventStreamConnection(undefined, linkSink(link));
+  link.connection = new EventStreamConnection(undefined, linkSink(link), owner);
   return link;
 }
 

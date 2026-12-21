@@ -85,6 +85,7 @@ import * as transportMetrics from "@/app/api/transport-metrics/route";
 import * as uploadsId from "@/app/api/uploads/[id]/route";
 import * as uploads from "@/app/api/uploads/route";
 import * as usage from "@/app/api/usage/route";
+import * as webAuthPassword from "@/app/api/web-auth/password/route";
 import * as webAuthSession from "@/app/api/web-auth/session/route";
 import * as webSettings from "@/app/api/web-settings/route";
 import * as windowsService from "@/app/api/windows-service/route";
@@ -197,6 +198,7 @@ export const ROUTE_MODULES: Record<string, RouteModule> = {
   "uploads/[id]": uploadsId,
   "uploads": uploads,
   "usage": usage,
+  "web-auth/password": webAuthPassword,
   "web-auth/session": webAuthSession,
   "web-settings": webSettings,
   "windows-service": windowsService,
