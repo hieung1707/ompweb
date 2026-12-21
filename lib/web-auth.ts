@@ -66,13 +66,15 @@ export function isValidWebPassword(candidate: string, env: NodeJS.ProcessEnv = p
  * "configured but wrong" (must not silently run unprotected).
  */
 export function webPasswordConfigurationProblem(env: NodeJS.ProcessEnv = process.env): string | null {
-  const raw = configuredHash(env);
+  const persistent = readPersistentWebPasswordHash();
+  const raw = persistent ?? (env[WEB_PASSWORD_HASH_VAR] ?? "").trim();
   const legacy = env[WEB_PASSWORD_VAR];
   const hasLegacy = typeof legacy === "string" && legacy.length > 0;
   if (raw && hasLegacy) {
     return `Both ${WEB_PASSWORD_HASH_VAR} and the plaintext ${WEB_PASSWORD_VAR} are set. Remove ${WEB_PASSWORD_VAR}: omp-web no longer reads a plaintext password.`;
   }
   if (!raw) {
+    if (persistent !== null) return "The persistent web password hash is empty or unreadable. Remove it explicitly to recover with the bootstrap password.";
     if (!hasLegacy) return null;
     return [
       `Plaintext passwords are no longer accepted: omp-web refuses to start with ${WEB_PASSWORD_VAR} set.`,
@@ -86,6 +88,7 @@ export function webPasswordConfigurationProblem(env: NodeJS.ProcessEnv = process
     ].join("\n");
   }
   if (!isPasswordHash(raw)) {
+    if (persistent !== null) return "The persistent web password hash is not valid. Remove it explicitly to recover with the bootstrap password.";
     return [
       `${WEB_PASSWORD_HASH_VAR} is not a valid password hash.`,
       "",
